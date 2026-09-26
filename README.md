@@ -269,3 +269,4 @@ Updated by importing an export through the Operator panel at the bottom of the p
 `/api/gps` (GPS liveness), `/api/log` (jolt log as CSV); re-arm rule so one shake is one jolt;
 telemetry reports the peak per frame; multi-client SSE, WiFi power-save off with a reconnect
 watchdog, and an IMU retry watchdog.
+"# eyeq" 
