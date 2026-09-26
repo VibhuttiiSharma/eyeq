@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EyeQ — Live Map Mode</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{--bg:#0b0f14;--panel:#121820;--panel2:#171f2a;--line:#243040;--ink:#e8eef6;--muted:#8fa1b8;
+        --good:#2ec27e;--fair:#f0b429;--poor:#f2543d;--cand:#c98a2b;--accent:#4ea1ff;--unknown:#3a4656}
+  *{box-sizing:border-box} html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand b{font-size:18px;letter-spacing:.5px} .brand span{color:var(--muted);font-size:12px;margin-left:8px}
+  .pill{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--panel2)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .pill.live{border-color:#1d6b4a;background:#0f2a1f;color:#8ff0bd}.pill.live .dot{background:var(--good);box-shadow:0 0 8px var(--good)}
+  .pill.sim{border-color:#6b561d;background:#2a230f;color:#f5d89a}.pill.sim .dot{background:var(--fair)}
+  .spacer{flex:1}
+  header input[type=text]{background:var(--bg);border:1px solid var(--line);color:var(--ink);padding:6px 9px;border-radius:7px;width:130px;font:inherit;font-size:12px}
+  button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);padding:6px 11px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer}
+  button:hover{border-color:var(--accent);color:#fff} button.on{background:#123253;border-color:var(--accent);color:#cfe6ff}
+  button:disabled{opacity:.45;cursor:default}
+  main{display:grid;grid-template-columns:1fr 330px;height:calc(100% - 55px)}
+  @media(max-width:980px){main{grid-template-columns:1fr;height:auto} #map{height:60vh}}
+  #map{background:#0d131b;cursor:crosshair}
+  #map.locked{cursor:grab}
+  aside{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px}
+  .card h3{margin:0 0 8px;font-size:11px;letter-spacing:.9px;text-transform:uppercase;color:var(--muted)}
+  .kv{display:flex;justify-content:space-between;font-size:12px;padding:3px 0;color:var(--muted)}.kv b{color:var(--ink);font-variant-numeric:tabular-nums;text-align:right}
+  .ctl{font-size:11px;color:var(--muted);margin-top:8px}.ctl span{color:var(--ink)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  canvas#spark{width:100%;height:48px;display:block;border-radius:6px;background:#0d131b;margin-top:6px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{text-align:left;color:var(--muted);font-size:10px;letter-spacing:.6px;text-transform:uppercase;padding:0 0 5px}
+  td{padding:4px 0;border-top:1px solid #1d2734;font-variant-numeric:tabular-nums;cursor:pointer} tr:hover td{color:#fff}
+  .band{display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700}
+  .band.poor{background:#3a140f;color:#ff9b8a}.band.fair{background:#3a2c0b;color:#ffd479}.band.good{background:#0f2a1f;color:#8ff0bd}
+  .empty,.hint{color:var(--muted);font-size:11px;font-style:italic}.hint{font-style:normal;margin-top:6px}
+  .hint code{background:#0d131b;padding:1px 4px;border-radius:3px;color:#cfe6ff}
+  .row{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.row>*{flex:1;min-width:80px}
+  .hud{position:absolute;z-index:500;left:62px;top:70px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+  .chip{background:rgba(13,19,27,.9);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:11px;color:var(--muted)}
+  .chip b{color:var(--ink);font-size:14px;display:block;font-variant-numeric:tabular-nums}
+  .legend{position:absolute;z-index:500;right:346px;bottom:16px;background:rgba(13,19,27,.92);border:1px solid var(--line);border-radius:8px;padding:8px 11px;font-size:11px}
+  @media(max-width:980px){.legend{right:16px}}
+  .legend div{display:flex;align-items:center;gap:7px;margin:3px 0;color:var(--muted)}.sw{width:16px;height:4px;border-radius:2px;display:inline-block}
+  .truck{width:26px;height:26px;transform-origin:50% 50%}
+  .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#171f2a;color:#e8eef6}
+  .leaflet-popup-content{font:12px/1.5 ui-sans-serif,system-ui;margin:10px 13px}
+  .wp{background:#4ea1ff;border:2px solid #fff;border-radius:50%;width:12px;height:12px}
+  .gps{font:11px ui-monospace,monospace;background:#0d131b;border-radius:6px;padding:6px 8px;color:#9fd0ff;margin-top:6px;word-break:break-all}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>EyeQ</b><span>Live map mode · virtual vehicle on real streets</span></div>
+  <div class="pill sim" id="statusPill"><span class="dot"></span><span id="statusText">SIMULATION</span></div>
+  <div class="spacer"></div>
+  <input type="text" id="host" placeholder="eyeq.local or 192.168.4.1" value="eyeq.local">
+  <button id="btnConnect">Connect rig</button>
+  <button id="btnPause" disabled>Pause</button>
+  <button id="btnReset">Reset scores</button>
+</header>
+<main>
+  <div id="map"></div>
+  <div class="hud">
+    <div class="chip">Lap<b id="hLap">0</b></div>
+    <div class="chip">Coverage<b id="hCov">0%</b></div>
+    <div class="chip">Confirmed<b id="hConf">0</b></div>
+    <div class="chip">Awaiting repeat<b id="hCand">0</b></div>
+    <div class="chip">Noise filtered<b id="hNoise">0</b></div>
+  </div>
+  <div class="legend">
+    <div><span class="sw" style="background:var(--unknown)"></span>Not yet surveyed</div>
+    <div><span class="sw" style="background:var(--good)"></span>Good</div>
+    <div><span class="sw" style="background:var(--fair)"></span>Fair</div>
+    <div><span class="sw" style="background:var(--poor)"></span>Poor</div>
+    <div><span class="sw" style="background:var(--cand);opacity:.7"></span>Unconfirmed — clears on a clean pass</div>
+  </div>
+  <aside>
+    <div class="card">
+      <h3>Route on real roads</h3>
+      <div id="routeHelp" class="hint" style="margin-top:0">Click the map to drop waypoints. The route follows real streets between them. Then <b>Close loop</b>.</div>
+      <div class="kv"><span>Waypoints</span><b id="sWp">0</b></div>
+      <div class="kv"><span>Loop length</span><b id="sLen">—</b></div>
+      <div class="kv"><span>Segments (40 m)</span><b id="sSeg">—</b></div>
+      <div class="row">
+        <button id="btnUndo">Undo point</button>
+        <button id="btnClearRoute">Clear</button>
+        <button id="btnBuild" class="on">Close loop</button>
+      </div>
+      <div class="row"><button id="btnMode">Mode: loop</button><button id="btnDemoLoop">Demo loop near me</button><button id="btnEdit" disabled>Edit route</button></div>
+      <div class="hint" id="modeHint">Loop: the truck circles back to the start. A → B: it shuttles between the ends; each direction is a pass.</div>
+    </div>
+    <div class="card">
+      <h3>Route planner · A → B</h3>
+      <div class="hint" style="margin-top:0">Real road routes from OSRM (time + turns, like Google without live traffic), re-ranked by mapped road condition.</div>
+      <div class="row"><button id="btnPlan">Pick start &amp; end</button><button id="btnPlanClear">Clear</button></div>
+      <div class="row"><label class="btn" style="flex:1;text-align:center;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 11px;font-size:12px;cursor:pointer">Load condition files<input type="file" id="condFiles" accept=".json" multiple style="display:none"></label></div>
+      <div class="ctl">Detour worth avoiding one confirmed defect: <span id="vDef">10</span> s<input type="range" id="defCost" min="0" max="60" step="5" value="10"></div>
+      <div id="planOut" class="hint"></div>
+    </div>
+    <div class="card">
+      <h3>Virtual vehicle · simulated GPS</h3>
+      <div class="ctl">Speed <span id="spdVal">18</span> km/h<input type="range" id="spd" min="4" max="60" step="1" value="18"></div>
+      <div class="kv"><span>Lap time</span><b id="sLapT">—</b></div>
+      <div class="kv"><span>Heading</span><b id="sHdg">—</b></div>
+      <div class="gps" id="gpsOut">$EYEQ,--,--,--</div>
+      <div class="ctl"><label><input type="checkbox" id="follow"> Camera follows vehicle</label></div>
+      <div class="ctl"><label><input type="checkbox" id="norm"> Normalise peak by speed (20 km/h ref)</label></div>
+    </div>
+    <div class="card">
+      <h3>Sensor rig</h3>
+      <div class="kv"><span>Link</span><b id="sLink">simulated</b></div>
+      <div class="kv"><span>Sample rate</span><b id="sHz">—</b></div>
+      <div class="kv"><span>Live |a| dynamic</span><b id="sMag">—</b></div>
+      <div class="kv"><span>Real GPS on rig</span><b id="sGps">—</b></div>
+      <canvas id="spark"></canvas>
+      <div class="ctl">Threshold <span id="thrVal">1.80</span> g<input type="range" id="thr" min="0.4" max="4" step="0.05" value="1.8"></div>
+      <div class="row"><button id="btnJolt">Inject jolt</button><button id="btnTare">Tare</button><button id="btnPot" class="on">Simulate potholes</button></div>
+      <div class="hint">Shake the rig or press <code>Space</code>. Sim potholes fire at fixed spots on the loop each lap.</div>
+    </div>
+    <div class="card">
+      <h3>Maintenance priority</h3>
+      <table><thead><tr><th>Segment</th><th>Score</th><th>Passes</th><th>Band</th></tr></thead><tbody id="rank"></tbody></table>
+      <div id="rankEmpty" class="empty">No confirmed defects yet — a jolt needs 3 independent laps.</div>
+      <div class="row"><button id="btnExport">Export jolt log (GPS format)</button></div>
+      <div class="row"><button id="btnPublic" class="on">Export for public map</button></div>
+      <div class="hint">Saves this loop's scored segments as a file you import into the public EyeQ Road Map page.</div>
+    </div>
+  </aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SEG_LEN = 40;                                   // metres per scored segment
+
+/* ───────── map ───────── */
+const map = L.map('map').setView([28.6139, 77.2090], 15);
+// Esri World Street Map (open, attribution only); OSM Germany tiles as automatic fallback.
+let base = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+  { maxZoom: 19, attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, OpenStreetMap contributors' }).addTo(map);
+let tileFails = 0;
+base.on('tileerror', () => {
+  if (++tileFails < 3) return;
+  map.removeLayer(base);
+  base = L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+    { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+});
+const wpLayer = L.layerGroup().addTo(map), segLayer = L.layerGroup().addTo(map), fxLayer = L.layerGroup().addTo(map);
+if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => { if (!route) map.setView([p.coords.latitude, p.coords.longitude], 16); }, ()=>{}, { timeout: 4000 });
+
+/* ───────── geometry helpers ───────── */
+const R = 6371000, toR = Math.PI/180;
+function dist(a, b){
+  const dLat=(b[0]-a[0])*toR, dLon=(b[1]-a[1])*toR;
+  const s=Math.sin(dLat/2)**2+Math.cos(a[0]*toR)*Math.cos(b[0]*toR)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+function bearing(a, b){
+  const y=Math.sin((b[1]-a[1])*toR)*Math.cos(b[0]*toR);
+  const x=Math.cos(a[0]*toR)*Math.sin(b[0]*toR)-Math.sin(a[0]*toR)*Math.cos(b[0]*toR)*Math.cos((b[1]-a[1])*toR);
+  return (Math.atan2(y,x)/toR+360)%360;
+}
+
+/* ───────── route building ───────── */
+let waypoints = [], route = null, editing = true, openRoute = false, dir = 1;
+let planMode = 0, planA = null, planB = null, planLayer = L.layerGroup().addTo(map), condLayer = L.layerGroup().addTo(map), known = [];
+$('btnMode').onclick = () => { openRoute = !openRoute; $('btnMode').textContent = openRoute ? 'Mode: A → B' : 'Mode: loop'; $('btnBuild').textContent = openRoute ? 'Build route' : 'Close loop'; };
+function drawWaypoints(){
+  wpLayer.clearLayers();
+  waypoints.forEach((w,i)=> L.marker(w,{icon:L.divIcon({className:'',html:`<div class="wp" title="${i+1}"></div>`,iconSize:[12,12],iconAnchor:[6,6]})}).addTo(wpLayer));
+  if (waypoints.length>1) L.polyline(waypoints,{color:'#4ea1ff',weight:2,dashArray:'4 6',opacity:.6}).addTo(wpLayer);
+  $('sWp').textContent = waypoints.length;
+}
+map.on('click', e => {
+  if (planMode){ planClick([e.latlng.lat, e.latlng.lng]); return; }
+  if (!editing) return; waypoints.push([e.latlng.lat, e.latlng.lng]); drawWaypoints(); });
+$('btnUndo').onclick = () => { if (editing){ waypoints.pop(); drawWaypoints(); } };
+$('btnClearRoute').onclick = () => { waypoints = []; drawWaypoints(); clearRoute(); setEditing(true); };
+$('btnEdit').onclick = () => { clearRoute(); setEditing(true); };
+function setEditing(on){
+  editing = on; $('map').classList.toggle('locked', !on);
+  $('btnBuild').disabled = !on; $('btnUndo').disabled = !on; $('btnEdit').disabled = on; $('btnPause').disabled = on;
+  $('routeHelp').textContent = on ? 'Click the map to drop waypoints. The route follows real streets between them. Then Close loop.'
+                                  : 'Loop locked. The vehicle drives it continuously; each lap is a pass.';
+}
+function clearRoute(){ route = null; segLayer.clearLayers(); if (truck){ map.removeLayer(truck); truck=null; } running=false; $('sLen').textContent='—'; $('sSeg').textContent='—'; }
+
+async function fetchRoadRoute(pts){
+  const coords = pts.map(p=>`${p[1].toFixed(6)},${p[0].toFixed(6)}`).join(';');
+  const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson&continue_straight=false`;
+  const r = await fetch(url); const j = await r.json();
+  if (!j.routes || !j.routes.length) throw new Error('no route');
+  return j.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]);
+}
+$('btnBuild').onclick = async () => {
+  if (waypoints.length < 2){ $('routeHelp').textContent = 'Need at least 2 waypoints.'; return; }
+  $('routeHelp').textContent = 'Fetching road geometry…';
+  let line, snapped = true;
+  const wps = openRoute ? waypoints : [...waypoints, waypoints[0]];
+  try { line = await fetchRoadRoute(wps); }
+  catch(e){ snapped = false; line = wps; }
+  buildRoute(line);
+  $('routeHelp').textContent = snapped ? (openRoute ? 'Route A → B locked to real streets. The truck shuttles; each direction is a pass.' : 'Loop locked to real streets (OSRM). Each lap is a pass.')
+                                       : 'Road routing unavailable (no internet?) — using straight lines between your points.';
+  try { localStorage.setItem('eyeq_wp', JSON.stringify(waypoints)); } catch(e){}
+};
+$('btnDemoLoop').onclick = () => {
+  const c = map.getCenter(), d = 0.0022;
+  waypoints = [[c.lat+d, c.lng-d],[c.lat+d, c.lng+d],[c.lat-d, c.lng+d],[c.lat-d, c.lng-d]];
+  drawWaypoints(); $('btnBuild').click();
+};
+
+/* ───────── route model ───────── */
+let cum = [], TOTAL = 0, NSEG = 0, segs = [], segLines = [];
+function buildRoute(line){
+  route = line; cum = [0];
+  for (let i=1;i<line.length;i++) cum.push(cum[i-1]+dist(line[i-1],line[i]));
+  TOTAL = cum[cum.length-1];
+  NSEG = Math.max(4, Math.round(TOTAL/SEG_LEN));
+  segs = []; segLayer.clearLayers(); segLines = [];
+  for (let i=0;i<NSEG;i++){
+    segs.push({ surveyed:new Set(), joltPasses:new Set(), events:[] });
+    const pts = polyBetween(i*TOTAL/NSEG, (i+1)*TOTAL/NSEG);
+    const pl = L.polyline(pts,{color:'#3a4656',weight:6,opacity:.95,lineCap:'round'}).addTo(segLayer);
+    pl.bindPopup(()=>segPopup(i)); segLines.push(pl);
+  }
+  $('sLen').textContent = (TOTAL/1000).toFixed(2)+' km'; $('sSeg').textContent = NSEG;
+  lap = 0; truckS = 0; dir = 1; noiseCount = 0; log = []; t0 = performance.now();
+  markSeen(0);
+  if (!truck) truck = L.marker(pointAt(0).ll,{icon:truckIcon(0),zIndexOffset:1000}).addTo(map);
+  map.fitBounds(L.polyline(line).getBounds().pad(0.15));
+  setEditing(false); running = true; $('btnPause').textContent='Pause';
+  renderSegs(); renderSide();
+}
+function pointAt(s){
+  s = openRoute ? Math.min(Math.max(s,0), TOTAL-0.01) : ((s%TOTAL)+TOTAL)%TOTAL;
+  let i=1; while (i<cum.length-1 && cum[i]<s) i++;
+  const t=(cum[i]-cum[i-1])>0 ? (s-cum[i-1])/(cum[i]-cum[i-1]) : 0;
+  const a=route[i-1], b=route[i];
+  return { ll:[a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t], hdg:bearing(a,b) };
+}
+function polyBetween(s0,s1){
+  const pts=[pointAt(s0).ll];
+  for (let i=1;i<cum.length-1;i++) if (cum[i]>s0 && cum[i]<s1) pts.push(route[i]);
+  pts.push(pointAt(s1).ll); return pts;
+}
+const segIndexAt = s => { const ss = openRoute ? Math.min(Math.max(s,0), TOTAL-0.01) : ((s%TOTAL)+TOTAL)%TOTAL; return Math.min(NSEG-1, Math.floor(ss/(TOTAL/NSEG))); };
+
+/* ───────── scoring (identical to the virtual dashboard) ───────── */
+let lap=0, truckS=0, running=false, noiseCount=0, log=[], t0=0, truck=null, lastFrame=0;
+function markSeen(s){ if (route) segs[segIndexAt(s)].surveyed.add(lap); }
+function effPeak(peak, kph){ if (!$('norm').checked || kph<3) return peak; return peak*Math.min(3,Math.max(0.5,20/kph)); }
+function lastPass(g, i){
+  const inSeg = route && (i === segIndexAt(truckS));
+  let m = -1;
+  for (const l of g.surveyed) if (l > m && !(inSeg && l === lap && !g.joltPasses.has(lap))) m = l;
+  return m;
+}
+function scoreSeg(g, i){
+  if (!g.events.length) return { score:0, state: g.surveyed.size?'good':'unknown', band:'good' };
+  const peaks=g.events.map(e=>effPeak(e.peak,e.kph));
+  const mean=peaks.reduce((a,b)=>a+b,0)/peaks.length, max=Math.max(...peaks);
+  const intensity=Math.min(1,(0.6*mean+0.4*max)/3), conf=Math.min(1,g.joltPasses.size/3);
+  const score=Math.round(100*intensity*(0.35+0.65*conf));
+  const band=score>=55?'poor':score>=25?'fair':'good';
+  let state; if (g.joltPasses.size>=3) state='confirmed'; else { const lp=lastPass(g,i); state=(lp>=0 && g.joltPasses.has(lp))?'candidate':'filtered'; }
+  return { score, state, band };
+}
+function addJolt(peak, rms){
+  if (!route) return;
+  const i=segIndexAt(truckS), p=pointAt(truckS), kph=+$('spd').value;
+  segs[i].events.push({ lap, peak, kph }); segs[i].joltPasses.add(lap);
+  log.push({ t:Math.round(performance.now()-t0), peak, rms:rms||0, lat:p.ll[0], lon:p.ll[1], kph });
+  const fx=L.circleMarker(p.ll,{radius:6,color:'#ffd578',weight:2.5,fillOpacity:0}).addTo(fxLayer);
+  let r=6; const iv=setInterval(()=>{ r+=3; fx.setStyle({radius:r,opacity:Math.max(0,1-(r-6)/30)}); if (r>36){ clearInterval(iv); fxLayer.removeLayer(fx);} },40);
+  renderSegs(); renderSide();
+}
+const COL={ good:'#2ec27e', fair:'#f0b429', poor:'#f2543d', cand:'#c98a2b', unknown:'#3a4656' };
+function renderSegs(){
+  for (let i=0;i<NSEG;i++){
+    const s=scoreSeg(segs[i],i);
+    if (s.state==='unknown')        segLines[i].setStyle({color:COL.unknown,weight:6,dashArray:null});
+    else if (s.state==='candidate') segLines[i].setStyle({color:COL.cand,weight:6,dashArray:'8 6'});
+    else if (s.state==='confirmed') segLines[i].setStyle({color:COL[s.band],weight:9,dashArray:null});
+    else                            segLines[i].setStyle({color:COL.good,weight:6,dashArray:null});
+  }
+}
+function segPopup(i){
+  const g=segs[i], s=scoreSeg(g,i), p=pointAt((i+0.5)*TOTAL/NSEG).ll;
+  return `<b>SEG-${String(i+1).padStart(2,'0')}</b> · ${s.state}<br>Score <b>${s.score}</b> · ${s.band.toUpperCase()}<br>Laps with jolt: ${g.joltPasses.size} · surveyed ${g.surveyed.size}×<br><span style="color:#8fa1b8">${p[0].toFixed(6)}, ${p[1].toFixed(6)}</span>`;
+}
+function renderSide(){
+  let surveyed=0,conf=0,cand=0,filt=0; const rows=[];
+  for (let i=0;i<NSEG;i++){ const g=segs[i], s=scoreSeg(g,i); if (g.surveyed.size) surveyed++;
+    if (s.state==='confirmed'){ conf++; rows.push({i,...s,p:g.joltPasses.size}); } else if (s.state==='candidate') cand++; else if (s.state==='filtered') filt++; }
+  $('hLap').textContent=lap; $('hCov').textContent=NSEG?Math.round(surveyed/NSEG*100)+'%':'0%';
+  $('hConf').textContent=conf; $('hCand').textContent=cand; $('hNoise').textContent=filt;
+  const v=+$('spd').value; $('sLapT').textContent = TOTAL? (TOTAL/(v/3.6)).toFixed(0)+' s' : '—';
+  rows.sort((a,b)=>b.score-a.score);
+  $('rank').innerHTML=rows.slice(0,12).map(r=>`<tr data-i="${r.i}"><td>SEG-${String(r.i+1).padStart(2,'0')}</td><td>${r.score}</td><td>${r.p}</td><td><span class="band ${r.band}">${r.band.toUpperCase()}</span></td></tr>`).join('');
+  $('rankEmpty').style.display=rows.length?'none':'block';
+  for (const tr of $('rank').querySelectorAll('tr')) tr.onclick=()=>{ const i=+tr.dataset.i; map.setView(pointAt((i+0.5)*TOTAL/NSEG).ll,18); segLines[i].openPopup(); };
+}
+
+/* ───────── vehicle ───────── */
+function truckIcon(h){ return L.divIcon({className:'',iconSize:[26,26],iconAnchor:[13,13],html:
+  `<svg class="truck" viewBox="0 0 26 26" style="transform:rotate(${h}deg)"><circle cx="13" cy="13" r="12" fill="rgba(78,161,255,.25)"/><path d="M13 3 L20 20 L13 16 L6 20 Z" fill="#4ea1ff" stroke="#0b0f14" stroke-width="1.5"/></svg>` }); }
+let prevS=0, sideTimer=0;
+function advance(dt){
+  const v=+$('spd').value/3.6; prevS=truckS; truckS+=dir*v*dt;
+  if (openRoute){
+    if (truckS>=TOTAL){ truckS=TOTAL-(truckS-TOTAL); dir=-1; lap++; renderSide(); }
+    else if (truckS<=0){ truckS=-truckS; dir=1; lap++; renderSide(); }
+  } else if (truckS>=TOTAL){ truckS-=TOTAL; lap++; renderSide(); }
+  markSeen(truckS);
+  const p=pointAt(truckS); if (dir<0) p.hdg=(p.hdg+180)%360;
+  truck.setLatLng(p.ll); truck.setIcon(truckIcon(p.hdg));
+  if ($('follow').checked) map.panTo(p.ll,{animate:false});
+  $('sHdg').textContent=p.hdg.toFixed(0)+'°';
+  const now=new Date(), hh=String(now.getUTCHours()).padStart(2,'0'), mm=String(now.getUTCMinutes()).padStart(2,'0'), ss=String(now.getUTCSeconds()).padStart(2,'0');
+  $('gpsOut').textContent=`$EYEQ,${hh}${mm}${ss},A,${p.ll[0].toFixed(6)},${p.ll[1].toFixed(6)},${(+$('spd').value).toFixed(1)}kph,lap ${lap}`;
+  if (simPotholes && !live) simulateSensor(prevS,truckS);
+  if ((sideTimer+=dt) > 0.5){ sideTimer=0; renderSegs(); renderSide(); }
+}
+function frame(ts){
+  const dt=lastFrame?Math.min(0.05,(ts-lastFrame)/1000):0; lastFrame=ts;
+  if (route && running){ advance(dt); if (!live) simulateTelemetry(); }
+  requestAnimationFrame(frame);
+}
+
+/* ───────── simulation ───────── */
+let simPotholes=true, live=false, spike=0;
+const POT_F=[0.11,0.29,0.46,0.63,0.84], POT_SEV=[2.9,1.9,3.4,2.2,2.6];
+function crossed(a,b,p){ return b>=a ? (p>a&&p<=b) : (p>a||p<=b); }
+function simulateSensor(a,b){
+  const hit = openRoute ? (p)=>(p>Math.min(a,b) && p<=Math.max(a,b)) : (p)=>crossed(a,b,p);
+  POT_F.forEach((f,k)=>{ if (hit(f*TOTAL) && Math.random()<0.88){ const pk=POT_SEV[k]*(0.82+Math.random()*0.36); if (pk>threshold){ addJolt(pk,0.3); spike=pk; } } });
+  const ds=openRoute ? Math.abs(b-a) : ((b-a)+TOTAL)%TOTAL; if (Math.random()<(ds/TOTAL)*2.2){ const pk=threshold+Math.random()*1.1; addJolt(pk,0.2); spike=pk; }
+}
+function simulateTelemetry(){ spike*=0.72; pushTele(Math.abs(0.06*(Math.random()*2-1)*3)+spike,198,0,0); }
+
+/* ───────── rig link ───────── */
+let es=null, threshold=1.8, sparkBuf=new Array(160).fill(0), lastTele=0;
+setInterval(()=>{ if (live && lastTele && performance.now()-lastTele>6000) setLive(false,'simulated (rig offline)'); }, 1000);
+const sp=$('spark'), sctx=sp.getContext('2d');
+function pushTele(mag,hz,fix,sats){
+  sparkBuf.push(mag); sparkBuf.shift();
+  $('sMag').textContent=mag.toFixed(2)+' g'; $('sHz').textContent=hz?hz+' Hz':'—'; $('sGps').textContent=fix?sats+' sats, fix':'no fix';
+  const dpr=window.devicePixelRatio||1, w=sp.clientWidth||280, h=48; sp.width=w*dpr; sp.height=h*dpr; sctx.setTransform(dpr,0,0,dpr,0,0); sctx.clearRect(0,0,w,h);
+  sctx.strokeStyle='#2a3542'; sctx.setLineDash([3,4]); const ty=h-Math.min(1,threshold/4)*h; sctx.beginPath(); sctx.moveTo(0,ty); sctx.lineTo(w,ty); sctx.stroke(); sctx.setLineDash([]);
+  sctx.strokeStyle='#4ea1ff'; sctx.lineWidth=1.5; sctx.beginPath();
+  sparkBuf.forEach((v,i)=>{ const x=i/(sparkBuf.length-1)*w, y=h-Math.min(1,v/4)*h; i?sctx.lineTo(x,y):sctx.moveTo(x,y); }); sctx.stroke();
+}
+function setLive(on,label){
+  live=on; $('statusPill').className='pill '+(on?'live':'sim'); $('statusText').textContent=on?'LIVE RIG':'SIMULATION'; $('sLink').textContent=label;
+  const bp=$('btnPot'); bp.disabled=on; bp.classList.toggle('on',simPotholes&&!on); bp.textContent=on?'Potholes from rig':'Simulate potholes';
+}
+function connect(host){
+  if (es){ es.close(); es=null; }
+  const base=host?'http://'+host:''; setLive(false,'connecting…');
+  try { es=new EventSource(base+'/events'); } catch(e){ setLive(false,'simulated'); return; }
+  es.addEventListener('open',()=>{ setLive(true,host||'same network'); lastTele=performance.now(); });
+  es.addEventListener('hello',e=>{ const d=JSON.parse(e.data); threshold=d.thr; $('thr').value=d.thr; $('thrVal').textContent=d.thr.toFixed(2); setLive(true,(host||'same network')+' · '+d.fw); });
+  es.addEventListener('tele',e=>{ const d=JSON.parse(e.data); pushTele(d.mag,d.hz,d.fix,d.sats);
+    lastTele=performance.now(); if (!live) setLive(true,(host||'same network')+' · reconnected'); });
+  es.addEventListener('jolt',e=>{ const d=JSON.parse(e.data); if (running) addJolt(d.peak,d.rms); });
+  es.addEventListener('error',()=>{ if (live){ $('sLink').textContent='reconnecting…'; if (!lastTele) lastTele=performance.now(); } });   // a blip: keep live, wait for data
+}
+const rigBase = () => { const h=$('host').value.trim(); return h?'http://'+h:''; };
+
+/* ───────── controls ───────── */
+$('btnConnect').onclick=()=>connect($('host').value.trim());
+$('btnPause').onclick=e=>{ running=!running; e.target.textContent=running?'Pause':'Resume'; };
+$('btnReset').onclick=()=>{ if (!route) return; segs.forEach(g=>{g.surveyed.clear();g.joltPasses.clear();g.events=[];}); lap=0; truckS=0; log=[]; t0=performance.now(); markSeen(0); renderSegs(); renderSide(); };
+$('btnJolt').onclick=()=>{ const p=threshold+0.9; addJolt(p,0.3); spike=p; };
+$('btnTare').onclick=()=>{ if (live) fetch(rigBase()+'/api/tare').catch(()=>{}); };
+$('btnPot').onclick=e=>{ simPotholes=!simPotholes; e.target.classList.toggle('on',simPotholes); };
+$('thr').oninput=e=>{ threshold=+e.target.value; $('thrVal').textContent=threshold.toFixed(2); if (live) fetch(rigBase()+'/api/config?thresh='+threshold).catch(()=>{}); };
+$('spd').oninput=e=>{ $('spdVal').textContent=e.target.value; renderSide(); };
+$('norm').onchange=()=>{ renderSegs(); renderSide(); };
+window.addEventListener('keydown',e=>{ if (e.code==='Space'){ e.preventDefault(); $('btnJolt').click(); } });
+$('btnExport').onclick=()=>{
+  const rows=['millis,peak_g,rms_g,lat,lon,kph,fix',...log.map(r=>`${r.t},${r.peak.toFixed(2)},${r.rms.toFixed(3)},${r.lat.toFixed(6)},${r.lon.toFixed(6)},${r.kph.toFixed(1)},1`)];
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([rows.join('\n')],{type:'text/csv'})); a.download='eyeq_virtual_drive.csv'; a.click();
+};
+
+/* Capture the street map around the loop as one image, so the public page can show real streets
+   under the roads (published pages cannot load tiles themselves). */
+async function captureBasemap(){
+  const b = L.polyline(route).getBounds().pad(0.35);
+  const lat2y = (lat,z) => Math.floor((1 - Math.log(Math.tan(lat*Math.PI/180) + 1/Math.cos(lat*Math.PI/180))/Math.PI)/2 * Math.pow(2,z));
+  const lon2x = (lon,z) => Math.floor((lon+180)/360 * Math.pow(2,z));
+  const x2lon = (x,z) => x/Math.pow(2,z)*360-180;
+  const y2lat = (y,z) => { const n=Math.PI-2*Math.PI*y/Math.pow(2,z); return 180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n))); };
+  let z = 17;
+  while (z > 12 && (lon2x(b.getEast(),z)-lon2x(b.getWest(),z)+1) * (lat2y(b.getSouth(),z)-lat2y(b.getNorth(),z)+1) > 20) z--;
+  const x0=lon2x(b.getWest(),z), x1=lon2x(b.getEast(),z), y0=lat2y(b.getNorth(),z), y1=lat2y(b.getSouth(),z);
+  const cv=document.createElement('canvas'); cv.width=(x1-x0+1)*256; cv.height=(y1-y0+1)*256; const cx=cv.getContext('2d');
+  const loads=[];
+  for (let x=x0;x<=x1;x++) for (let y=y0;y<=y1;y++) loads.push(new Promise((res,rej)=>{
+    const im=new Image(); im.crossOrigin='anonymous';
+    im.onload=()=>{ cx.drawImage(im,(x-x0)*256,(y-y0)*256); res(); }; im.onerror=rej;
+    im.src=`https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`;
+  }));
+  await Promise.all(loads);
+  return { img: cv.toDataURL('image/jpeg', 0.82), n:y2lat(y0,z), s:y2lat(y1+1,z), w:x2lon(x0,z), e:x2lon(x1+1,z), attribution:'Tiles © Esri' };
+}
+$('btnPublic').onclick=async()=>{
+  if (!route){ $('routeHelp').textContent='Build a loop first.'; return; }
+  const name=(prompt('Name this road loop (e.g. "Ward 7 — Market Road"):','Loop '+new Date().toLocaleDateString())||'').trim();
+  if (!name) return;
+  const segsOut=[];
+  for (let i=0;i<NSEG;i++){
+    const s=scoreSeg(segs[i],i);
+    segsOut.push({ pts: polyBetween(i*TOTAL/NSEG,(i+1)*TOTAL/NSEG).map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]),
+      score:s.score, state:s.state==='filtered'?'good':s.state, band:s.band, passes:segs[i].joltPasses.size, surveyed:segs[i].surveyed.size });
+  }
+  const out={ v:1, name, open:openRoute, exportedAt:new Date().toISOString(), laps:lap, lengthM:Math.round(TOTAL), segLenM:SEG_LEN, segments:segsOut };
+  $('routeHelp').textContent='Capturing the street map for this loop…';
+  try { out.basemap = await captureBasemap(); $('routeHelp').textContent='Exported with street map.'; }
+  catch(e){ $('routeHelp').textContent='Exported without a street map (tiles unavailable) — roads will draw on a plain background.'; }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));
+  a.download='eyeq_loop_'+name.replace(/[^a-z0-9]+/gi,'_').toLowerCase()+'.json'; a.click();
+};
+
+/* ───────── route planner: OSRM alternatives re-ranked by mapped condition ───────── */
+function currentConditionSegs(){
+  const out=[];
+  if (route) for (let i=0;i<NSEG;i++){ const s=scoreSeg(segs[i],i); out.push({ pts:polyBetween(i*TOTAL/NSEG,(i+1)*TOTAL/NSEG), state:s.state==='filtered'?'good':s.state, band:s.band }); }
+  for (const K of known) for (const s of K.segments) out.push(s);
+  return out;
+}
+$('condFiles').onchange = async e => {
+  for (const f of e.target.files){ try { const j=JSON.parse(await f.text()); if (j.v===1 && j.segments){ known.push({ name:j.name, segments:j.segments.map(s=>({pts:s.pts, state:s.state, band:s.band})) }); } } catch(err){} }
+  condLayer.clearLayers();
+  for (const K of known) for (const s of K.segments) L.polyline(s.pts,{color: s.state==='confirmed'?COL[s.band]: s.state==='candidate'?COL.cand: s.state==='unknown'?COL.unknown:COL.good, weight:5, opacity:.6}).addTo(condLayer);
+  $('planOut').textContent = `${known.length} condition file(s) loaded.`;
+};
+$('btnPlan').onclick = () => { planMode=1; planA=planB=null; planLayer.clearLayers(); $('planOut').textContent='Click the START point on the map.'; $('map').classList.remove('locked'); };
+$('btnPlanClear').onclick = () => { planMode=0; planA=planB=null; planLayer.clearLayers(); $('planOut').textContent=''; $('map').classList.toggle('locked', !editing); };
+$('defCost').oninput = e => { $('vDef').textContent=e.target.value; if (planA&&planB) planRoutes(); };
+function planClick(ll){
+  if (planMode===1){ planA=ll; planMode=2; L.circleMarker(ll,{radius:8,color:'#fff',weight:2,fillColor:'#4ea1ff',fillOpacity:1}).bindTooltip('A',{permanent:true,direction:'top'}).addTo(planLayer); $('planOut').textContent='Now click the END point.'; }
+  else if (planMode===2){ planB=ll; planMode=0; L.circleMarker(ll,{radius:8,color:'#fff',weight:2,fillColor:'#f2543d',fillOpacity:1}).bindTooltip('B',{permanent:true,direction:'top'}).addTo(planLayer); $('map').classList.toggle('locked', !editing); planRoutes(); }
+}
+function nearestCond(ll, conds){
+  let best=null, bd=Infinity;
+  for (const s of conds) for (const p of s.pts){ const d=dist(ll,p); if (d<bd){ bd=d; best=s; } }
+  return bd<=14 ? best : null;
+}
+async function planRoutes(){
+  $('planOut').textContent='Fetching alternative routes…';
+  const url=`https://router.project-osrm.org/route/v1/driving/${planA[1]},${planA[0]};${planB[1]},${planB[0]}?alternatives=3&overview=full&geometries=geojson`;
+  let routes;
+  try { const j=await (await fetch(url)).json(); routes=(j.routes||[]).map(r=>({ pts:r.geometry.coordinates.map(c=>[c[1],c[0]]), dist:r.distance, dur:r.duration })); } catch(e){ $('planOut').textContent='Routing server unreachable (needs internet).'; return; }
+  if (!routes.length){ $('planOut').textContent='No road route found between those points.'; return; }
+  const conds=currentConditionSegs(), v=20/3.6, defCost=+$('defCost').value;
+  for (const r of routes){
+    let poorM=0, fairM=0, candM=0, unkM=0; const poorSegs=new Set();
+    for (let i=1;i<r.pts.length;i++){
+      const a=r.pts[i-1], b=r.pts[i], L_=dist(a,b), n=Math.max(1,Math.round(L_/10));
+      for (let k=0;k<n;k++){ const t=(k+0.5)/n, ll=[a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t], c=nearestCond(ll,conds); if (!c) continue;
+        const dm=L_/n; if (c.state==='confirmed'&&c.band==='poor'){ poorM+=dm; poorSegs.add(c); } else if (c.state==='confirmed'&&c.band==='fair') fairM+=dm; else if (c.state==='candidate') candM+=dm; else if (c.state==='unknown') unkM+=dm; }
+    }
+    r.penalty = poorM/v*2.0 + fairM/v*0.5 + candM/v*0.2 + poorSegs.size*defCost;
+    r.total = r.dur + r.penalty; r.poor=poorSegs.size; r.fairM=Math.round(fairM); r.poorM=Math.round(poorM);
+    r.turns = 0; for (let i=2;i<r.pts.length;i++){ let d=Math.abs(bearing(r.pts[i-1],r.pts[i])-bearing(r.pts[i-2],r.pts[i-1])); if (d>180) d=360-d; if (d>45) r.turns++; }
+  }
+  const rec = routes.reduce((a,b)=>b.total<a.total?b:a), fast = routes.reduce((a,b)=>b.dur<a.dur?b:a);
+  planLayer.eachLayer(l=>{ if (l instanceof L.Polyline && !(l instanceof L.CircleMarker)) planLayer.removeLayer(l); });
+  routes.forEach(r=>{ if (r!==rec) L.polyline(r.pts,{color:'#8fa1b8',weight:5,opacity:.7,dashArray:'8 8'}).addTo(planLayer); });
+  L.polyline(rec.pts,{color:'#4ea1ff',weight:8,opacity:.95}).addTo(planLayer);
+  map.fitBounds(L.polyline(rec.pts).getBounds().pad(0.2));
+  const fmt=s=>`${Math.floor(s/60)} min ${Math.round(s%60)} s`;
+  let html = `<table style="width:100%;font-size:12px"><tr><th>Route</th><th>Dist</th><th>Time</th><th>Turns</th><th>Poor/fair m</th><th>Penalty</th><th>Total</th></tr>`;
+  routes.forEach((r,i)=> html += `<tr style="${r===rec?'color:#cfe6ff;font-weight:600':''}"><td>${r===rec?'★ ':''}${i+1}</td><td>${(r.dist/1000).toFixed(2)} km</td><td>${fmt(r.dur)}</td><td>${r.turns}</td><td>${r.poorM}/${r.fairM}</td><td>+${Math.round(r.penalty)} s</td><td>${fmt(r.total)}</td></tr>`);
+  html += `</table><p style="margin:8px 0 0">`;
+  if (rec===fast) html += `<b>Recommended = fastest.</b> No better-conditioned alternative is worth the detour.`;
+  else html += `<b>Recommended route ${routes.indexOf(rec)+1}</b>: ${fmt(rec.dur-fast.dur)} slower than the fastest, avoids ${fast.poor-rec.poor} confirmed defect(s) and ${fast.poorM-rec.poorM} m of poor road.`;
+  html += `</p><p style="margin:6px 0 0;color:var(--muted)">Time from OSRM (distance, road class, turn penalties). Condition penalty: poor ×3 time + ${defCost} s per defect, fair ×1.5, unconfirmed ×1.2. No live traffic — that is Google's data, not open.</p>`;
+  $('planOut').innerHTML = html;
+}
+
+/* ───────── boot ───────── */
+try { const w=JSON.parse(localStorage.getItem('eyeq_wp')||'null'); if (Array.isArray(w)&&w.length>=2){ waypoints=w; drawWaypoints(); map.setView(w[0],16); $('routeHelp').textContent='Previous waypoints restored — press Close loop to rebuild.'; } } catch(e){}
+setEditing(true);
+if (location.protocol.startsWith('http')) connect(''); else setLive(false,'simulated — press Connect rig');
+requestAnimationFrame(frame);
+window.__eyeq={ addJolt, segs:()=>segs, lap:()=>lap, buildRoute, get NSEG(){return NSEG;}, log:()=>log,
+  step:(sec)=>{ for (let i=0;i<sec*20;i++) advance(0.05); } };
+</script>
+</body>
+</html>
